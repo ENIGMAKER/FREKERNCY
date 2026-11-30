@@ -1184,7 +1184,7 @@
               <path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3" />
             </svg>
             <h3>Sin canciones</h3>
-            <p>Configura tu carpeta de Mega para cargar tu musica automaticamente.</p>
+            <p>Configura una carpeta pública de Mega o una carpeta HTTP publicada mediante Ngrok.</p>
             <button class="btn btn-primary" onclick="ui.showView('admin')">Ir a Configuracion</button>
           </div>
         </div>
@@ -1222,6 +1222,39 @@
                   <input type="url" id="folder-url" placeholder="https://mega.nz/folder/XXXXXXXX#YYYYYYYY">
                   <p class="form-hint">La carpeta debe ser publica (enlace para compartir de Mega).</p>
                 </div>
+              </div>
+            </div>
+
+            <!-- Ngrok Config -->
+            <div class="config-section" id="ngrok-config">
+              <h3>
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 6H19a2 2 0 012 2v11a2 2 0 01-2 2H8a2 2 0 01-2-2v-5.5M16 3h5v5M21 3l-9 9" />
+                </svg>
+                Carpeta compartida por Ngrok
+                <span class="config-badge">Alternativa</span>
+              </h3>
+              <p>Conecta una carpeta de música servida por HTTP y publicada mediante Ngrok. Las subcarpetas se convierten en playlists; las imágenes y letras <strong>.lrc</strong> con el mismo nombre se asocian automáticamente.</p>
+
+              <div class="config-grid">
+                <div class="form-group">
+                  <label for="ngrok-url">URL pública de Ngrok</label>
+                  <input type="url" id="ngrok-url" placeholder="https://xxxx.ngrok-free.app/musica/" autocomplete="url">
+                  <p class="form-hint">Pega la URL HTTPS que muestra Ngrok, incluida la ruta de la carpeta si corresponde.</p>
+                </div>
+                <div class="form-group">
+                  <label for="ngrok-user">Usuario Basic Auth (opcional)</label>
+                  <input type="text" id="ngrok-user" autocomplete="username" placeholder="Usuario configurado en el .bat">
+                </div>
+                <div class="form-group">
+                  <label for="ngrok-password">Contraseña Basic Auth (opcional)</label>
+                  <input type="password" id="ngrok-password" autocomplete="new-password" placeholder="No se guarda">
+                  <p class="form-hint">Las credenciales solo viven en esta pestaña y no se guardan.</p>
+                </div>
+              </div>
+              <p class="form-hint">Importante: Ngrok no sirve carpetas por sí solo. El directorio debe estar detrás de un servidor HTTP con índice de archivos. Si esta página se abre desde otro dominio, habilita CORS para GET y para la cabecera Authorization cuando uses Basic Auth. No uses <code>ngrok http file:///...</code>: Ngrok necesita la dirección de un servidor local. Ngrok publica el servidor en Internet; comparte solo la carpeta de música y cambia cualquier credencial por defecto del .bat.</p>
+              <div class="form-actions">
+                <button class="btn btn-primary" onclick="loadFromNgrok()" id="load-ngrok-btn">Cargar carpeta Ngrok</button>
               </div>
             </div>
 
@@ -1403,13 +1436,15 @@
     // ============== STATE ==============
     const state = {
       folderUrl: localStorage.getItem('frekerncy-folder-url') || '',
-      // La biblioteca, playlists y miniaturas se reconstruyen al escanear la carpeta
-      // de Mega (los objetos de archivo de Mega viven solo en memoria, no se pueden
-      // serializar), asi que arrancan vacios y se rellenan tras cargar la carpeta.
+      ngrokUrl: localStorage.getItem('frekerncy-ngrok-url') || '',
+      ngrokAuthHeader: '',      // Solo en memoria; nunca se persisten las credenciales.
+      // Los objetos de Mega y las URL remotas de Ngrok se reconstruyen al cargar
+      // cada origen; la biblioteca combinada arranca vacia al abrir la pagina.
       allTracks: [],
       playlists: {},
       imageFiles: { _byName: {} },
       megaFiles: {},            // id -> objeto File de megajs (solo en memoria)
+      ngrokFiles: {},           // id -> URL y nombre del recurso servido por Ngrok
       currentPlaylist: 'all',
       currentTrackIndex: -1,
       isPlaying: false,
@@ -1539,15 +1574,28 @@
         return map[ext] || 'application/octet-stream';
       },
 
-      // Descarga los bytes de un archivo de Mega y devuelve una URL de objeto (blob:)
-      // reutilizable en <audio src> o <img src>. Cachea por id de archivo.
+      // Descarga Mega o Ngrok a un blob reutilizable por el reproductor.
       _blobCache: {},
-      megaBlobUrl: async (fileId) => {
+      escapeHtml: (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      })[char]),
+      mediaBlobUrl: async (fileId) => {
         if (utils._blobCache[fileId]) return utils._blobCache[fileId];
-        const file = state.megaFiles[fileId];
-        if (!file) throw new Error('Archivo no disponible. Vuelve a cargar la carpeta de Mega.');
-        const buffer = await file.downloadBuffer();
-        const blob = new Blob([buffer], { type: utils.mimeFor(file.name) });
+        const megaFile = state.megaFiles[fileId];
+        let blob;
+        if (megaFile) {
+          const buffer = await megaFile.downloadBuffer();
+          blob = new Blob([buffer], { type: utils.mimeFor(megaFile.name) });
+        } else {
+          const remoteFile = state.ngrokFiles[fileId];
+          if (!remoteFile) throw new Error('Archivo no disponible. Vuelve a cargar su carpeta.');
+          const response = await fetchNgrokResource(remoteFile.url);
+          const remoteBlob = await response.blob();
+          const mimeType = remoteBlob.type && remoteBlob.type !== 'application/octet-stream'
+            ? remoteBlob.type
+            : utils.mimeFor(remoteFile.name);
+          blob = remoteBlob.type === mimeType ? remoteBlob : new Blob([remoteBlob], { type: mimeType });
+        }
         const objUrl = URL.createObjectURL(blob);
         utils._blobCache[fileId] = objUrl;
         return objUrl;
@@ -1589,8 +1637,8 @@
       update: (track) => {
         if (!('mediaSession' in navigator)) return;
         
-        // Caratula para la pantalla de bloqueo / notificacion. Usamos la miniatura
-        // (imagen de Mega) ya descargada como blob si esta disponible; si no, un icono.
+        // Caratula para la pantalla de bloqueo / notificacion. Usa la miniatura
+        // del proveedor cuando ya esta descargada; si no, muestra un icono.
         const cover = ui.getThumbnailUrl(track);
         const artworkList = cover 
           ? [
@@ -1855,7 +1903,7 @@
             const id = megaId(child);
             state.megaFiles[id] = child;
             if (!state.imageFiles._byName) state.imageFiles._byName = {};
-            state.imageFiles._byName[baseName] = id;
+            state.imageFiles._byName[`mega:${baseName}`] = id;
           } else if (ext === 'lrc') {
             lrcFiles.push(child);
           }
@@ -1973,15 +2021,15 @@
         mediaSession.update(track);
         lyrics.load(track);
 
-        // Reproduccion: descarga los bytes del archivo de Mega y reproduce desde un blob.
+        // Reproduce archivos de cualquiera de las fuentes desde un blob en memoria.
         player.playViaBlob(track);
       },
 
-      // Reproduce un archivo de Mega descargando sus bytes y creando un blob.
+      // Descarga el archivo de la fuente correspondiente y lo reproduce desde un blob.
       playViaBlob: async (track) => {
         const reqId = (player._playReq = (player._playReq || 0) + 1);
         try {
-          const objUrl = await utils.megaBlobUrl(track.id);
+          const objUrl = await utils.mediaBlobUrl(track.id);
           // Si el usuario cambio de cancion mientras descargaba, aborta.
           if (reqId !== player._playReq) return;
           DOM.audio.src = objUrl;
@@ -1996,7 +2044,8 @@
           console.error('[FREKERNCY] Error playViaBlob:', e);
           state.isPlaying = false;
           ui.updatePlayButton();
-          alert(`Error al reproducir "${track.title}".\n\nNo se pudo descargar el archivo desde Mega. Comprueba tu conexion o vuelve a cargar la carpeta.`);
+          const sourceName = track.provider === 'ngrok' ? 'Ngrok' : 'Mega';
+          alert(`Error al reproducir "${track.title}".\n\nNo se pudo descargar el archivo desde ${sourceName}. Comprueba la conexión o vuelve a cargar esa carpeta.`);
         }
       },
       
@@ -2080,7 +2129,7 @@
 
         // Precalienta el blob de la siguiente cancion (queda cacheado en utils._blobCache),
         // asi el cambio de tema es instantaneo.
-        utils.megaBlobUrl(nextTrack.id).catch(() => {});
+        utils.mediaBlobUrl(nextTrack.id).catch(() => {});
       },
       
       prev: () => {
@@ -2237,8 +2286,8 @@
         };
         DOM.audio.addEventListener('loadedmetadata', onLoaded);
 
-        // Prepara el audio (blob descargado de Mega) sin autoplay.
-        utils.megaBlobUrl(track.id).then((objUrl) => {
+        // Prepara el audio desde el origen correspondiente sin autoplay.
+        utils.mediaBlobUrl(track.id).then((objUrl) => {
           DOM.audio.src = objUrl;
           DOM.audio.load();
         }).catch(() => {});
@@ -2251,6 +2300,7 @@
       init: () => {
         window.__defaultCoverIcon = ui.defaultCoverIcon;
         document.getElementById('folder-url').value = state.folderUrl;
+        document.getElementById('ngrok-url').value = state.ngrokUrl;
         
         ui.updateStatus();
         ui.renderPlaylists();
@@ -2275,9 +2325,9 @@
         if (state.allTracks.length > 0) {
           DOM.statusDot.classList.add('connected');
           DOM.statusText.innerHTML = `<strong>${state.allTracks.length}</strong> canciones en <strong>${playlistCount}</strong> playlists`;
-        } else if (state.folderUrl) {
+        } else if (state.folderUrl || state.ngrokUrl) {
           DOM.statusDot.classList.remove('connected');
-          DOM.statusText.textContent = 'Configurado - Haz clic en "Cargar musica"';
+          DOM.statusText.textContent = 'Origen configurado - carga música desde Mega o Ngrok';
         } else {
           DOM.statusDot.classList.remove('connected');
           DOM.statusText.textContent = 'Sin configurar';
@@ -2318,18 +2368,26 @@
         if (!state.imageFiles._byName || Object.keys(state.imageFiles._byName).length === 0) {
           return null;
         }
-        if (track.imageBaseName && state.imageFiles._byName[track.imageBaseName]) {
-          return state.imageFiles._byName[track.imageBaseName];
+        if (track.imageBaseName) {
+          const providerKey = `${track.provider}:${track.imageBaseName}`;
+          if (state.imageFiles._byName[providerKey]) return state.imageFiles._byName[providerKey];
+          if (state.imageFiles._byName[track.imageBaseName]) return state.imageFiles._byName[track.imageBaseName];
         }
         if (track.filename) {
           const baseName = track.filename.replace(/\.[^.]+$/, '').toLowerCase().trim();
+          const providerKey = `${track.provider}:${baseName}`;
+          if (state.imageFiles._byName[providerKey]) return state.imageFiles._byName[providerKey];
           if (state.imageFiles._byName[baseName]) return state.imageFiles._byName[baseName];
         }
         if (track.title) {
           const titleBaseName = track.title.toLowerCase().trim();
+          const providerTitleKey = `${track.provider}:${titleBaseName}`;
+          if (state.imageFiles._byName[providerTitleKey]) return state.imageFiles._byName[providerTitleKey];
           if (state.imageFiles._byName[titleBaseName]) return state.imageFiles._byName[titleBaseName];
           if (track.artist && track.artist !== 'Desconocido') {
             const fullName = `${track.artist} - ${track.title}`.toLowerCase().trim();
+            const providerFullKey = `${track.provider}:${fullName}`;
+            if (state.imageFiles._byName[providerFullKey]) return state.imageFiles._byName[providerFullKey];
             if (state.imageFiles._byName[fullName]) return state.imageFiles._byName[fullName];
           }
         }
@@ -2395,9 +2453,9 @@
         if (thumbnailUrl) {
           el.innerHTML = `<img src="${thumbnailUrl}" alt="" loading="lazy" onerror="this.closest('[data-cover]').innerHTML = window.__defaultCoverIcon">`;
         } else {
-          // Descarga la miniatura (imagen de Mega) como blob y la aplica al vuelo.
+          // Descarga la miniatura desde su proveedor y la aplica al vuelo.
           el.innerHTML = ui.defaultCoverIcon;
-          utils.megaBlobUrl(imageId).then((objUrl) => {
+          utils.mediaBlobUrl(imageId).then((objUrl) => {
             el.innerHTML = `<img src="${objUrl}" alt="" loading="lazy" onerror="this.closest('[data-cover]').innerHTML = window.__defaultCoverIcon">`;
           }).catch(() => {});
         }
@@ -2433,11 +2491,11 @@
         
         section.style.display = 'block';
         nav.innerHTML = playlistNames.map(name => `
-          <a href="#" class="nav-item ${state.currentPlaylist === name ? 'active' : ''}" data-view="player" data-playlist="${name}">
+          <a href="#" class="nav-item ${state.currentPlaylist === name ? 'active' : ''}" data-view="player" data-playlist="${utils.escapeHtml(name)}">
             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
               <path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
             </svg>
-            <span>${name}</span>
+            <span>${utils.escapeHtml(name)}</span>
             <span class="playlist-count">${state.playlists[name].length}</span>
           </a>
         `).join('');
@@ -2466,13 +2524,13 @@
         `;
         
         html += playlistNames.map(name => `
-          <div class="playlist-card ${state.currentPlaylist === name ? 'active' : ''}" data-playlist="${name}">
-            <div class="playlist-card-icon">
-              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
-              </svg>
-            </div>
-            <div class="playlist-card-name">${name}</div>
+            <div class="playlist-card ${state.currentPlaylist === name ? 'active' : ''}" data-playlist="${utils.escapeHtml(name)}">
+              <div class="playlist-card-icon">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
+                </svg>
+              </div>
+              <div class="playlist-card-name">${utils.escapeHtml(name)}</div>
             <div class="playlist-card-count">${state.playlists[name].length} canciones</div>
           </div>
         `).join('');
@@ -2494,7 +2552,9 @@
         DOM.searchClear.classList.remove('visible');
         
         document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
-        document.querySelectorAll(`[data-playlist="${name}"]`).forEach(n => n.classList.add('active'));
+        document.querySelectorAll('[data-playlist]').forEach((navItem) => {
+          if (navItem.dataset.playlist === name) navItem.classList.add('active');
+        });
         
         document.getElementById('view-title').textContent = name === 'all' ? 'Todas las canciones' : name;
         
@@ -2548,7 +2608,7 @@
                   <path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/>
                 </svg>
               </div>
-              ${thumbnailUrl ? `<img src="${thumbnailUrl}" alt="${track.title}" loading="lazy">` : ''}
+              ${thumbnailUrl ? `<img src="${thumbnailUrl}" alt="${utils.escapeHtml(track.title)}" loading="lazy">` : ''}
               <div class="play-overlay">
                 ${isCurrentTrack && state.isPlaying 
                   ? '<div class="playing-indicator"><span></span><span></span><span></span><span></span></div>'
@@ -2556,9 +2616,9 @@
               </div>
             </div>
             <div class="track-info">
-              <div class="track-title">${track.title}</div>
-              <div class="track-artist">${track.artist}</div>
-              ${state.currentPlaylist === 'all' && track.playlist ? `<div class="track-folder">${track.playlist}</div>` : ''}
+              <div class="track-title">${utils.escapeHtml(track.title)}</div>
+              <div class="track-artist">${utils.escapeHtml(track.artist)}</div>
+              ${state.currentPlaylist === 'all' && track.playlist ? `<div class="track-folder">${utils.escapeHtml(track.playlist)}</div>` : ''}
             </div>
             <div class="track-album">${typeof track.order === 'number' ? track.order : '-'}</div>
             <div class="track-duration">${track.duration || '-'}</div>
@@ -2574,7 +2634,7 @@
         DOM.trackList.querySelectorAll('[data-thumb-id]').forEach((item) => {
           const id = item.dataset.thumbId;
           const holder = item.querySelector('.track-thumbnail');
-          utils.megaBlobUrl(id).then((objUrl) => {
+          utils.mediaBlobUrl(id).then((objUrl) => {
             if (holder && !holder.querySelector('img')) {
               const img = document.createElement('img');
               img.src = objUrl; img.alt = ''; img.loading = 'lazy';
@@ -2596,7 +2656,9 @@
         document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
         
         if (viewName === 'player') {
-          document.querySelectorAll(`[data-playlist="${state.currentPlaylist}"]`).forEach(n => n.classList.add('active'));
+          document.querySelectorAll('[data-playlist]').forEach((item) => {
+            if (item.dataset.playlist === state.currentPlaylist) item.classList.add('active');
+          });
         } else {
           document.querySelectorAll(`[data-view="${viewName}"]`).forEach(n => n.classList.add('active'));
         }
@@ -2614,6 +2676,248 @@
     // Carga (o recarga) la biblioteca desde la carpeta publica de Mega indicada
     // en el campo "URL de la carpeta de Mega". Esta es la funcion que dispara
     // el boton "Cargar musica".
+    function replaceSourceTracks(provider) {
+      const activeTrackId = state.allTracks[state.currentTrackIndex]?.id;
+      const fileMap = provider === 'mega' ? state.megaFiles : state.ngrokFiles;
+      const sourceIds = new Set(Object.keys(fileMap));
+      const removedTrackIds = new Set(state.allTracks.filter(track => track.provider === provider).map(track => track.id));
+
+      state.allTracks = state.allTracks.filter(track => track.provider !== provider);
+      Object.keys(state.playlists).forEach((name) => {
+        state.playlists[name] = state.playlists[name].filter(id => !removedTrackIds.has(id));
+        if (!state.playlists[name].length) delete state.playlists[name];
+      });
+      Object.entries(state.imageFiles._byName || {}).forEach(([name, id]) => {
+        if (sourceIds.has(id)) delete state.imageFiles._byName[name];
+      });
+      sourceIds.forEach((id) => {
+        if (utils._blobCache[id]) {
+          URL.revokeObjectURL(utils._blobCache[id]);
+          delete utils._blobCache[id];
+        }
+      });
+
+      if (provider === 'mega') state.megaFiles = {};
+      else state.ngrokFiles = {};
+
+      state.currentTrackIndex = activeTrackId ? state.allTracks.findIndex(track => track.id === activeTrackId) : -1;
+      if (activeTrackId && state.currentTrackIndex === -1) {
+        DOM.audio.pause();
+        DOM.audio.removeAttribute('src');
+        DOM.audio.load();
+        state.isPlaying = false;
+        state.savedTrackId = null;
+        localStorage.removeItem('frekerncy-current-track-id');
+        localStorage.removeItem('frekerncy-current-time');
+        DOM.playerBar.style.display = 'none';
+        ui.updatePlayButton();
+      }
+    }
+
+    function encodeBasicAuth(username, password) {
+      if (!username && !password) return '';
+      if (username.includes(':')) throw new Error('El usuario Basic Auth no puede contener dos puntos.');
+      const bytes = new TextEncoder().encode(`${username}:${password}`);
+      let binary = '';
+      bytes.forEach(byte => { binary += String.fromCharCode(byte); });
+      return `Basic ${btoa(binary)}`;
+    }
+
+    async function fetchNgrokResource(resourceUrl) {
+      const requestedUrl = new URL(resourceUrl);
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 20000);
+      try {
+        const headers = state.ngrokAuthHeader ? { Authorization: state.ngrokAuthHeader } : {};
+        const response = await fetch(requestedUrl.href, {
+          mode: 'cors',
+          cache: 'no-store',
+          headers,
+          signal: controller.signal
+        });
+        if (!response.ok) throw new Error(`El servidor respondió HTTP ${response.status}.`);
+        const finalUrl = new URL(response.url || requestedUrl.href);
+        if (finalUrl.origin !== requestedUrl.origin) throw new Error('Ngrok redirigió a un dominio distinto; se canceló la solicitud.');
+        return response;
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    async function scanNgrokDirectory(rootUrl) {
+      const pending = [rootUrl];
+      const visited = new Set();
+      const discovered = new Map();
+      const maxDirectories = 250;
+      const maxFiles = 3000;
+
+      while (pending.length) {
+        if (visited.size >= maxDirectories) throw new Error(`La carpeta supera el límite de ${maxDirectories} subcarpetas.`);
+        const directory = pending.shift();
+        if (visited.has(directory.href)) continue;
+        visited.add(directory.href);
+
+        const response = await fetchNgrokResource(directory.href);
+        const html = await response.text();
+        const documentFromServer = new DOMParser().parseFromString(html, 'text/html');
+        const links = documentFromServer.querySelectorAll('a[href]');
+
+        for (const anchor of links) {
+          const rawHref = anchor.getAttribute('href');
+          if (!rawHref || rawHref.startsWith('#') || rawHref.startsWith('?')) continue;
+          let link;
+          try { link = new URL(rawHref, directory); } catch (error) { continue; }
+          link.hash = '';
+          link.search = '';
+          if (link.origin !== rootUrl.origin || !link.pathname.startsWith(rootUrl.pathname)) continue;
+          if (link.pathname === directory.pathname || link.pathname === rootUrl.pathname) continue;
+
+          let filename;
+          try { filename = decodeURIComponent(link.pathname.split('/').filter(Boolean).pop() || ''); }
+          catch (error) { continue; }
+          if (!filename || filename === '.' || filename === '..') continue;
+
+          if (link.pathname.endsWith('/')) {
+            if (!visited.has(link.href)) pending.push(link);
+            continue;
+          }
+
+          const extension = filename.split('.').pop().toLowerCase();
+          if (!AUDIO_EXTENSIONS.includes(extension) && !IMAGE_EXTENSIONS.includes(extension) && extension !== 'lrc') continue;
+          discovered.set(link.href, { url: link.href, name: filename, extension });
+          if (discovered.size > maxFiles) throw new Error(`La carpeta supera el límite de ${maxFiles} archivos compatibles.`);
+        }
+      }
+      return [...discovered.values()];
+    }
+
+    async function loadFromNgrok(silent = false) {
+      const rawUrl = document.getElementById('ngrok-url').value.trim();
+      const username = document.getElementById('ngrok-user').value;
+      const password = document.getElementById('ngrok-password').value;
+      if (!rawUrl) {
+        if (!silent) alert('Pega la URL pública de Ngrok.');
+        return;
+      }
+
+      let rootUrl;
+      try {
+        rootUrl = new URL(rawUrl);
+        if (!['http:', 'https:'].includes(rootUrl.protocol)) throw new Error('Usa una URL HTTP o HTTPS válida.');
+        if (rootUrl.username || rootUrl.password) throw new Error('No incluyas usuario o contraseña dentro de la URL.');
+        rootUrl.hash = '';
+        rootUrl.search = '';
+        if (!rootUrl.pathname.endsWith('/')) rootUrl.pathname += '/';
+        state.ngrokAuthHeader = encodeBasicAuth(username, password);
+      } catch (error) {
+        if (!silent) alert(`URL o credenciales de Ngrok no válidas: ${error.message}`);
+        return;
+      }
+
+      state.ngrokUrl = rootUrl.href;
+      localStorage.setItem('frekerncy-ngrok-url', state.ngrokUrl);
+      DOM.loading.style.display = 'flex';
+      DOM.loadingText.textContent = 'Conectando con Ngrok...';
+      const ngrokButton = document.getElementById('load-ngrok-btn');
+      const megaButton = document.getElementById('load-btn');
+      ngrokButton.disabled = true;
+      megaButton.disabled = true;
+
+      try {
+        DOM.loadingText.textContent = 'Buscando música en la carpeta...';
+        const files = await scanNgrokDirectory(rootUrl);
+        const audioFiles = files.filter(file => AUDIO_EXTENSIONS.includes(file.extension));
+        const imageFiles = files.filter(file => IMAGE_EXTENSIONS.includes(file.extension));
+        const lrcFiles = files.filter(file => file.extension === 'lrc');
+        if (!audioFiles.length) throw new Error('No se encontraron archivos de audio compatibles en el índice de la carpeta.');
+
+        replaceSourceTracks('ngrok');
+        state.ngrokFiles = {};
+        imageFiles.forEach((file) => {
+          const id = `ngrok:${file.url}`;
+          state.ngrokFiles[id] = file;
+          const baseName = file.name.replace(/\.[^.]+$/, '').toLowerCase().trim();
+          state.imageFiles._byName[`ngrok:${baseName}`] = id;
+        });
+
+        const parsedFiles = audioFiles.map(file => ({ file, parsed: utils.cleanFilename(file.name) }));
+        parsedFiles.sort((a, b) => {
+          if (a.parsed.order != null && b.parsed.order != null) return a.parsed.order - b.parsed.order;
+          if (a.parsed.order != null) return -1;
+          if (b.parsed.order != null) return 1;
+          return a.file.name.localeCompare(b.file.name, undefined, { numeric: true, sensitivity: 'base' });
+        });
+
+        parsedFiles.forEach(({ file, parsed }) => {
+          const id = `ngrok:${file.url}`;
+          const relativePath = new URL(file.url).pathname.slice(rootUrl.pathname.length);
+          const folderParts = relativePath.split('/').slice(0, -1).filter(Boolean).map(part => decodeURIComponent(part));
+          const playlist = folderParts.length ? `Ngrok · ${folderParts.join(' / ')}` : null;
+          const imageBaseName = file.name.replace(/\.[^.]+$/, '').toLowerCase().trim();
+          state.ngrokFiles[id] = file;
+          state.allTracks.push({
+            id,
+            title: parsed.title,
+            artist: parsed.artist || 'Desconocido',
+            order: parsed.order,
+            duration: state.durations[id] || '',
+            album: playlist || '',
+            playlist,
+            filename: file.name,
+            provider: 'ngrok',
+            imageBaseName
+          });
+          if (playlist) {
+            if (!state.playlists[playlist]) state.playlists[playlist] = [];
+            state.playlists[playlist].push(id);
+          }
+        });
+
+        localStorage.setItem('frekerncy-playlists', JSON.stringify(state.playlists));
+        state.currentPlaylist = 'all';
+        ui.updateStatus();
+        ui.renderPlaylists();
+        ui.renderTracks();
+        ui.renderPlaylistGrid();
+        if (state.allTracks.length > 0) DOM.playerBar.style.display = 'grid';
+
+        DOM.loadingText.textContent = 'Cargando letras...';
+        let lyricsCount = 0;
+        let cursor = 0;
+        const loadLyricsWorker = async () => {
+          while (cursor < lrcFiles.length) {
+            const file = lrcFiles[cursor++];
+            try {
+              const response = await fetchNgrokResource(file.url);
+              const text = await response.text();
+              if (lyrics.parse(text).length) {
+                const baseName = file.name.replace(/\.[^.]+$/, '').toLowerCase().trim();
+                lyrics.store[baseName] = text;
+                lyricsCount++;
+              }
+            } catch (error) { /* Una letra remota ilegible no bloquea la biblioteca. */ }
+          }
+        };
+        await Promise.all(Array.from({ length: Math.min(4, lrcFiles.length) }, loadLyricsWorker));
+        try { localStorage.setItem('frekerncy-lyrics', JSON.stringify(lyrics.store)); }
+        catch (error) { /* El almacenamiento local puede estar lleno. */ }
+
+        if (!silent) alert(`Se cargaron ${audioFiles.length} canciones de Ngrok y ${lyricsCount} letras sincronizadas. Mega y Ngrok aparecen juntos en la biblioteca.`);
+      } catch (error) {
+        console.error('[FREKERNCY] Error loadFromNgrok:', error);
+        if (!silent) {
+          const detail = error instanceof TypeError
+            ? 'El navegador bloqueó la solicitud. Habilita CORS en el servidor HTTP local (incluida la cabecera Authorization si usas Basic Auth).'
+            : error.message;
+          alert(`Error al cargar la carpeta de Ngrok: ${detail}\n\nComprueba que la URL publique un índice HTML de archivos y que el servidor local esté activo.`);
+        }
+      } finally {
+        DOM.loading.style.display = 'none';
+        ngrokButton.disabled = false;
+        megaButton.disabled = false;
+      }
+    }
+
     async function loadFromMega(silent) {
       const url = document.getElementById('folder-url').value.trim();
       if (!url) {
@@ -2627,7 +2931,9 @@
       DOM.loading.style.display = 'flex';
       DOM.loadingText.textContent = 'Conectando con Mega...';
       const loadBtn = document.getElementById('load-btn');
+      const ngrokButton = document.getElementById('load-ngrok-btn');
       loadBtn.disabled = true;
+      ngrokButton.disabled = true;
 
       try {
         const MegaFile = await ensureMega();
@@ -2638,18 +2944,15 @@
           throw new Error('El enlace no corresponde a una carpeta de Mega.');
         }
 
-        // Reinicia la biblioteca antes de volver a escanear.
-        state.allTracks = [];
-        state.playlists = {};
-        state.imageFiles = { _byName: {} };
-        state.megaFiles = {};
-        utils._blobCache = {};
+        // Reemplaza solo la fuente Mega y conserva las canciones de Ngrok.
+        replaceSourceTracks('mega');
 
         DOM.loadingText.textContent = 'Escaneando carpeta...';
         const lrcFiles = [];
         mega.scanNode(root, null, true, lrcFiles);
 
         localStorage.setItem('frekerncy-playlists', JSON.stringify(state.playlists));
+        state.currentPlaylist = 'all';
 
         ui.updateStatus();
         ui.renderPlaylists();
@@ -2667,8 +2970,9 @@
         player.restoreSavedPlayback();
 
         if (!silent) {
+          const megaTrackCount = state.allTracks.filter(track => track.provider === 'mega').length;
           const playlistCount = Object.keys(state.playlists).filter(k => state.playlists[k].length > 0).length;
-          alert(`Se cargaron ${state.allTracks.length} canciones en ${playlistCount} playlists.\n${lyricsCount} letras sincronizadas.`);
+          alert(`Mega aportó ${megaTrackCount} canciones; la biblioteca tiene ${state.allTracks.length} en ${playlistCount} playlists.\n${lyricsCount} letras sincronizadas.`);
         }
       } catch (error) {
         console.error('[FREKERNCY] Error loadFromMega:', error);
@@ -2678,6 +2982,7 @@
       } finally {
         DOM.loading.style.display = 'none';
         loadBtn.disabled = false;
+        ngrokButton.disabled = false;
       }
     }
 
@@ -2687,11 +2992,16 @@
         state.playlists = {};
         state.imageFiles = { _byName: {} };
         state.megaFiles = {};
+        state.ngrokFiles = {};
+        state.ngrokAuthHeader = '';
+        document.getElementById('ngrok-user').value = '';
+        document.getElementById('ngrok-password').value = '';
+        Object.values(utils._blobCache).forEach((url) => URL.revokeObjectURL(url));
+        utils._blobCache = {};
         state.playHistory = [];
         state.historyIndex = -1;
         lyrics.store = {};
         state.durations = {};
-        utils._blobCache = {};
         localStorage.removeItem('frekerncy-tracks');
         localStorage.removeItem('frekerncy-playlists');
         localStorage.removeItem('frekerncy-images');
