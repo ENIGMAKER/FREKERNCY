@@ -1252,7 +1252,7 @@
                   <p class="form-hint">Las credenciales solo viven en esta pestaña y no se guardan.</p>
                 </div>
               </div>
-              <p class="form-hint">Importante: Ngrok no sirve carpetas por sí solo. El directorio debe estar detrás de un servidor HTTP con índice de archivos. Si esta página se abre desde otro dominio, habilita CORS para GET y para la cabecera Authorization cuando uses Basic Auth. No uses <code>ngrok http file:///...</code>: Ngrok necesita la dirección de un servidor local. Ngrok publica el servidor en Internet; comparte solo la carpeta de música y cambia cualquier credencial por defecto del .bat.</p>
+              <p class="form-hint">Importante: Ngrok no sirve carpetas por sí solo. El directorio debe estar detrás de un servidor HTTP con índice de archivos. Si esta página se abre desde otro dominio, habilita CORS para GET y para la cabecera Authorization cuando uses Basic Auth. El .bat anterior usaba <code>ngrok http file:///...</code>, que no inicia un servidor. <a href="./servidor-ngrok-cors.zip" download>Descarga el paquete corregido</a>, extrae ambos archivos en la carpeta de música y ejecuta el .bat. Usa las mismas credenciales configuradas allí; no añadas <code>--basic-auth</code> a Ngrok, porque bloquearía la solicitud OPTIONS de CORS. Ngrok publica el servidor en Internet; comparte solo la carpeta de música y cambia cualquier credencial por defecto del .bat.</p>
               <div class="form-actions">
                 <button class="btn btn-primary" onclick="loadFromNgrok()" id="load-ngrok-btn">Cargar carpeta Ngrok</button>
               </div>
@@ -2728,7 +2728,8 @@
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 20000);
       try {
-        const headers = state.ngrokAuthHeader ? { Authorization: state.ngrokAuthHeader } : {};
+        const headers = { 'ngrok-skip-browser-warning': '1' };
+        if (state.ngrokAuthHeader) headers.Authorization = state.ngrokAuthHeader;
         const response = await fetch(requestedUrl.href, {
           mode: 'cors',
           cache: 'no-store',
@@ -2907,7 +2908,7 @@
         console.error('[FREKERNCY] Error loadFromNgrok:', error);
         if (!silent) {
           const detail = error instanceof TypeError
-            ? 'El navegador bloqueó la solicitud. Habilita CORS en el servidor HTTP local (incluida la cabecera Authorization si usas Basic Auth).'
+            ? 'No se pudo leer el servidor HTTP: puede estar apagado, faltar CORS o estar bloqueada la solicitud OPTIONS/Authorization. Si usabas el .bat anterior con file:///, sustitúyelo por el paquete corregido de esta página.'
             : error.message;
           alert(`Error al cargar la carpeta de Ngrok: ${detail}\n\nComprueba que la URL publique un índice HTML de archivos y que el servidor local esté activo.`);
         }
