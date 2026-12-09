@@ -5,13 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
   <title>FREKERNCY</title>
   <link rel="icon" type="image/png" href="Logo.png">
-  <meta name="description" content="Tu reproductor de musica personal con Mega">
+  <meta name="description" content="Tu reproductor de música personal en Tailscale">
   <meta name="theme-color" content="#8B5CF6">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <style>
     * {
       margin: 0;
@@ -1184,7 +1181,7 @@
               <path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3" />
             </svg>
             <h3>Sin canciones</h3>
-            <p>Configura una carpeta pública de Mega o una carpeta HTTP publicada mediante Ngrok.</p>
+            <p>Conecta tu carpeta de música privada mediante Tailscale.</p>
             <button class="btn btn-primary" onclick="ui.showView('admin')">Ir a Configuracion</button>
           </div>
         </div>
@@ -1203,66 +1200,19 @@
             <h2>Configuracion</h2>
           </div>
 
-          <!-- Mega Config -->
-          <div id="mega-config">
-            <!-- Carpeta de Mega -->
-            <div class="config-section">
-              <h3>
-                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
-                </svg>
-                Carpeta de Mega
-                <span class="config-badge">Recomendado</span>
-              </h3>
-              <p>Pega el enlace de una <strong>carpeta publica de Mega</strong>. Las subcarpetas internas se convertiran automaticamente en playlists. Las imagenes con el mismo nombre que una cancion se usaran como miniatura y los archivos <strong>.lrc</strong> como letra sincronizada.</p>
-
-              <div class="config-grid">
-                <div class="form-group">
-                  <label for="folder-url">URL de la carpeta de Mega</label>
-                  <input type="url" id="folder-url" placeholder="https://mega.nz/folder/XXXXXXXX#YYYYYYYY">
-                  <p class="form-hint">La carpeta debe ser publica (enlace para compartir de Mega).</p>
-                </div>
+          <div class="config-section">
+            <h3>Carpeta de música en Tailscale</h3>
+            <p>Las subcarpetas se convierten en playlists; las imágenes y letras <strong>.lrc</strong> con el mismo nombre se asocian automáticamente.</p>
+            <div class="config-grid">
+              <div class="form-group">
+                <label for="tailscale-url">URL HTTPS de la carpeta</label>
+                <input type="url" id="tailscale-url" placeholder="https://orangepi.tu-red.ts.net/musica/" autocomplete="url">
+                <p class="form-hint">Conecta este dispositivo a tu red Tailscale. Abre este reproductor desde la misma Orange Pi para evitar problemas de CORS. La carpeta debe ofrecer un índice HTML de archivos.</p>
               </div>
             </div>
-
-            <!-- Ngrok Config -->
-            <div class="config-section" id="ngrok-config">
-              <h3>
-                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 6H19a2 2 0 012 2v11a2 2 0 01-2 2H8a2 2 0 01-2-2v-5.5M16 3h5v5M21 3l-9 9" />
-                </svg>
-                Carpeta compartida por Ngrok
-                <span class="config-badge">Alternativa</span>
-              </h3>
-              <p>Conecta una carpeta de música servida por HTTP y publicada mediante Ngrok. Las subcarpetas se convierten en playlists; las imágenes y letras <strong>.lrc</strong> con el mismo nombre se asocian automáticamente.</p>
-
-              <div class="config-grid">
-                <div class="form-group">
-                  <label for="ngrok-url">URL pública de Ngrok</label>
-                  <input type="url" id="ngrok-url" placeholder="https://xxxx.ngrok-free.app/musica/" autocomplete="url">
-                  <p class="form-hint">Pega la URL HTTPS que muestra Ngrok, incluida la ruta de la carpeta si corresponde.</p>
-                </div>
-                <div class="form-group">
-                  <label for="ngrok-user">Usuario Basic Auth (opcional)</label>
-                  <input type="text" id="ngrok-user" autocomplete="username" placeholder="Usuario configurado en el .bat">
-                </div>
-                <div class="form-group">
-                  <label for="ngrok-password">Contraseña Basic Auth (opcional)</label>
-                  <input type="password" id="ngrok-password" autocomplete="new-password" placeholder="No se guarda">
-                  <p class="form-hint">Las credenciales solo viven en esta pestaña y no se guardan.</p>
-                </div>
-              </div>
-              <p class="form-hint">Importante: Ngrok no sirve carpetas por sí solo. El directorio debe estar detrás de un servidor HTTP con índice de archivos. Si esta página se abre desde otro dominio, habilita CORS para GET y para la cabecera Authorization cuando uses Basic Auth. El .bat anterior usaba <code>ngrok http file:///...</code>, que no inicia un servidor. <a href="./servidor-ngrok-cors.zip" download>Descarga el paquete corregido</a>, extrae ambos archivos en la carpeta de música y ejecuta el .bat. Usa las mismas credenciales configuradas allí; no añadas <code>--basic-auth</code> a Ngrok, porque bloquearía la solicitud OPTIONS de CORS. Ngrok publica el servidor en Internet; comparte solo la carpeta de música y cambia cualquier credencial por defecto del .bat.</p>
-              <div class="form-actions">
-                <button class="btn btn-primary" onclick="loadFromNgrok()" id="load-ngrok-btn">Cargar carpeta Ngrok</button>
-              </div>
-            </div>
-
-            <div class="config-section">
-              <div class="form-actions">
-                <button class="btn btn-primary" onclick="loadFromMega()" id="load-btn">Cargar musica</button>
-                <button class="btn btn-danger" onclick="clearLibrary()">Limpiar biblioteca</button>
-              </div>
+            <div class="form-actions">
+              <button class="btn btn-primary" onclick="loadFromTailscale()" id="load-tailscale-btn">Cargar música</button>
+              <button class="btn btn-danger" onclick="clearLibrary()">Limpiar biblioteca</button>
             </div>
           </div>
 
@@ -1422,29 +1372,14 @@
 
   <audio id="audio-player" preload="auto"></audio>
 
-  <!-- ============== MEGA (megajs por CDN, modulo ES) ============== -->
-  <script type="module">
-    // Cargamos la libreria de Mega y la exponemos de forma global para que el
-    // script principal (clasico) pueda usarla. megajs permite leer carpetas
-    // publicas de Mega y descargar los archivos directamente en el navegador.
-    import { File as MegaFile } from 'https://unpkg.com/megajs@1/dist/main.browser-es.mjs';
-    window.MegaFile = MegaFile;
-    window.dispatchEvent(new Event('mega-ready'));
-  </script>
-
   <script>
     // ============== STATE ==============
     const state = {
-      folderUrl: localStorage.getItem('frekerncy-folder-url') || '',
-      ngrokUrl: localStorage.getItem('frekerncy-ngrok-url') || '',
-      ngrokAuthHeader: '',      // Solo en memoria; nunca se persisten las credenciales.
-      // Los objetos de Mega y las URL remotas de Ngrok se reconstruyen al cargar
-      // cada origen; la biblioteca combinada arranca vacia al abrir la pagina.
+      tailscaleUrl: localStorage.getItem('frekerncy-tailscale-url') || (location.protocol === 'https:' && location.hostname.endsWith('.ts.net') ? new URL('musica/', location.href).href : ''),
       allTracks: [],
       playlists: {},
       imageFiles: { _byName: {} },
-      megaFiles: {},            // id -> objeto File de megajs (solo en memoria)
-      ngrokFiles: {},           // id -> URL y nombre del recurso servido por Ngrok
+      tailscaleFiles: {},
       currentPlaylist: 'all',
       currentTrackIndex: -1,
       isPlaying: false,
@@ -1459,7 +1394,7 @@
       historyIndex: -1,
       savedTrackId: localStorage.getItem('frekerncy-current-track-id') || null,
       savedCurrentTime: parseFloat(localStorage.getItem('frekerncy-current-time') || '0'),
-      // Duraciones ya conocidas (id de archivo de Mega -> "m:ss"), para no tener
+      // Duraciones ya conocidas (id de archivo -> "m:ss"), para no tener
       // que volver a descargar la cancion entera solo para leer su duracion.
       durations: JSON.parse(localStorage.getItem('frekerncy-durations') || '{}'),
       thumbnailCache: {} // Cache para URLs de miniaturas
@@ -1574,28 +1509,20 @@
         return map[ext] || 'application/octet-stream';
       },
 
-      // Descarga Mega o Ngrok a un blob reutilizable por el reproductor.
+      // Descarga archivos de Tailscale a un blob reutilizable por el reproductor.
       _blobCache: {},
       escapeHtml: (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
       })[char]),
       mediaBlobUrl: async (fileId) => {
         if (utils._blobCache[fileId]) return utils._blobCache[fileId];
-        const megaFile = state.megaFiles[fileId];
-        let blob;
-        if (megaFile) {
-          const buffer = await megaFile.downloadBuffer();
-          blob = new Blob([buffer], { type: utils.mimeFor(megaFile.name) });
-        } else {
-          const remoteFile = state.ngrokFiles[fileId];
-          if (!remoteFile) throw new Error('Archivo no disponible. Vuelve a cargar su carpeta.');
-          const response = await fetchNgrokResource(remoteFile.url);
-          const remoteBlob = await response.blob();
-          const mimeType = remoteBlob.type && remoteBlob.type !== 'application/octet-stream'
-            ? remoteBlob.type
-            : utils.mimeFor(remoteFile.name);
-          blob = remoteBlob.type === mimeType ? remoteBlob : new Blob([remoteBlob], { type: mimeType });
-        }
+        const remoteFile = state.tailscaleFiles[fileId];
+        if (!remoteFile) throw new Error('Archivo no disponible. Vuelve a cargar su carpeta.');
+        const response = await fetchTailscaleResource(remoteFile.url);
+        const remoteBlob = await response.blob();
+        const mimeType = remoteBlob.type && remoteBlob.type !== 'application/octet-stream'
+          ? remoteBlob.type : utils.mimeFor(remoteFile.name);
+        const blob = remoteBlob.type === mimeType ? remoteBlob : new Blob([remoteBlob], { type: mimeType });
         const objUrl = URL.createObjectURL(blob);
         utils._blobCache[fileId] = objUrl;
         return objUrl;
@@ -1741,7 +1668,7 @@
         if (!base) { lyrics.close(); return; }
 
         try {
-          // Las letras provienen de los archivos .lrc de la carpeta de Mega (o de una
+          // Las letras provienen de los archivos .lrc de la carpeta de música (o de una
           // carpeta LYRICS seleccionada manualmente). Todo vive ya en lyrics.store.
           const text = lyrics.store[base];
           if (text == null) { lyrics.close(); return; }
@@ -1857,141 +1784,6 @@
       }
     };
 
-    // ============== MEGA ==============
-    // Espera a que la libreria megajs (cargada como modulo ES) este disponible.
-    function ensureMega() {
-      if (window.MegaFile) return Promise.resolve(window.MegaFile);
-      return new Promise((resolve, reject) => {
-        const start = Date.now();
-        const check = () => {
-          if (window.MegaFile) return resolve(window.MegaFile);
-          if (Date.now() - start > 15000) {
-            return reject(new Error('No se pudo cargar la libreria de Mega. Revisa tu conexion.'));
-          }
-          setTimeout(check, 100);
-        };
-        window.addEventListener('mega-ready', () => resolve(window.MegaFile), { once: true });
-        check();
-      });
-    }
-
-    // Identificador estable de un nodo de Mega (para playlists, cancion actual, etc.)
-    function megaId(node) {
-      return node.nodeId || node.h || node.name;
-    }
-
-    const mega = {
-      // Recorre el arbol de la carpeta de Mega. Cada subcarpeta interna se convierte
-      // en una playlist; los audios en canciones, las imagenes en miniaturas (por
-      // nombre) y los .lrc se recogen para cargarlos como letras.
-      scanNode: (node, playlistName, isRoot, lrcFiles) => {
-        const children = node.children || [];
-        const audioFiles = [];
-        const subfolders = [];
-
-        for (const child of children) {
-          if (child.directory) {
-            subfolders.push(child);
-            continue;
-          }
-          const name = child.name || '';
-          const ext = name.split('.').pop().toLowerCase();
-          if (AUDIO_EXTENSIONS.includes(ext)) {
-            audioFiles.push(child);
-          } else if (IMAGE_EXTENSIONS.includes(ext)) {
-            const baseName = name.replace(/\.[^.]+$/, '').toLowerCase().trim();
-            const id = megaId(child);
-            state.megaFiles[id] = child;
-            if (!state.imageFiles._byName) state.imageFiles._byName = {};
-            state.imageFiles._byName[`mega:${baseName}`] = id;
-          } else if (ext === 'lrc') {
-            lrcFiles.push(child);
-          }
-        }
-
-        // Canciones
-        // Parsea primero para poder ordenar por el numero de pista ("1.", "2.", ...)
-        // cuando este presente; si no lo esta, conserva el orden original.
-        const parsedFiles = audioFiles.map(file => ({ file, parsed: utils.cleanFilename(file.name) }));
-        parsedFiles.sort((a, b) => {
-          const oa = a.parsed.order;
-          const ob = b.parsed.order;
-          if (oa != null && ob != null) return oa - ob;
-          if (oa != null) return -1;
-          if (ob != null) return 1;
-          return 0;
-        });
-
-        for (const { file, parsed } of parsedFiles) {
-          const id = megaId(file);
-          state.megaFiles[id] = file;
-          const audioBaseName = file.name.replace(/\.[^.]+$/, '').toLowerCase().trim();
-
-          const track = {
-            id,
-            title: parsed.title,
-            artist: parsed.artist || 'Desconocido',
-            order: parsed.order,
-            duration: state.durations[id] || '',
-            album: isRoot ? '' : playlistName,
-            playlist: isRoot ? null : playlistName,
-            filename: file.name,
-            provider: 'mega',
-            imageBaseName: audioBaseName
-          };
-
-          state.allTracks.push(track);
-
-          if (!isRoot && playlistName) {
-            if (!state.playlists[playlistName]) state.playlists[playlistName] = [];
-            state.playlists[playlistName].push(track.id);
-          }
-        }
-
-        // Subcarpetas -> playlists (recursivo)
-        for (const folder of subfolders) {
-          if (!state.playlists[folder.name]) state.playlists[folder.name] = [];
-          mega.scanNode(folder, folder.name, false, lrcFiles);
-        }
-      },
-
-      // Descarga en paralelo los .lrc encontrados y los guarda en lyrics.store.
-      loadLyrics: async (lrcFiles) => {
-        if (!lrcFiles.length) return 0;
-        let loaded = 0;
-        let index = 0;
-        const total = lrcFiles.length;
-        const decoder = new TextDecoder('utf-8');
-
-        const worker = async () => {
-          while (index < lrcFiles.length) {
-            const f = lrcFiles[index++];
-            try {
-              const buffer = await f.downloadBuffer();
-              const text = decoder.decode(buffer);
-              if (lyrics.parse(text).length) {
-                const base = f.name.replace(/\.[^.]+$/, '').toLowerCase().trim();
-                lyrics.store[base] = text;
-                loaded++;
-              }
-            } catch (e) { /* .lrc ilegible: se ignora */ }
-            if (DOM.loadingText) {
-              DOM.loadingText.textContent = `Cargando letras... (${index}/${total})`;
-            }
-          }
-        };
-
-        await Promise.all(Array.from({ length: 6 }, worker));
-        try {
-          localStorage.setItem('frekerncy-lyrics', JSON.stringify(lyrics.store));
-        } catch (e) { /* almacenamiento lleno */ }
-
-        const cur = state.allTracks[state.currentTrackIndex];
-        if (cur) lyrics.load(cur);
-        return loaded;
-      }
-    };
-
     // ============== PLAYER ==============
     const player = {
       play: (index, addToHistory = true) => {
@@ -2044,8 +1836,7 @@
           console.error('[FREKERNCY] Error playViaBlob:', e);
           state.isPlaying = false;
           ui.updatePlayButton();
-          const sourceName = track.provider === 'ngrok' ? 'Ngrok' : 'Mega';
-          alert(`Error al reproducir "${track.title}".\n\nNo se pudo descargar el archivo desde ${sourceName}. Comprueba la conexión o vuelve a cargar esa carpeta.`);
+          alert(`Error al reproducir "${track.title}".\n\nNo se pudo descargar el archivo desde Tailscale. Comprueba la conexión o vuelve a cargar la carpeta.`);
         }
       },
       
@@ -2299,8 +2090,7 @@
     const ui = {
       init: () => {
         window.__defaultCoverIcon = ui.defaultCoverIcon;
-        document.getElementById('folder-url').value = state.folderUrl;
-        document.getElementById('ngrok-url').value = state.ngrokUrl;
+        document.getElementById('tailscale-url').value = state.tailscaleUrl;
         
         ui.updateStatus();
         ui.renderPlaylists();
@@ -2312,11 +2102,7 @@
         
         mediaSession.init();
 
-        // Si ya hay una carpeta de Mega guardada, se recarga automaticamente al abrir
-        // (los archivos de Mega viven solo en memoria, por eso hay que re-escanear).
-        if (state.folderUrl) {
-          loadFromMega(true);
-        }
+        if (state.tailscaleUrl) loadFromTailscale(true);
       },
       
       updateStatus: () => {
@@ -2325,9 +2111,9 @@
         if (state.allTracks.length > 0) {
           DOM.statusDot.classList.add('connected');
           DOM.statusText.innerHTML = `<strong>${state.allTracks.length}</strong> canciones en <strong>${playlistCount}</strong> playlists`;
-        } else if (state.folderUrl || state.ngrokUrl) {
+        } else if (state.tailscaleUrl) {
           DOM.statusDot.classList.remove('connected');
-          DOM.statusText.textContent = 'Origen configurado - carga música desde Mega o Ngrok';
+          DOM.statusText.textContent = 'Carpeta Tailscale configurada';
         } else {
           DOM.statusDot.classList.remove('connected');
           DOM.statusText.textContent = 'Sin configurar';
@@ -2630,7 +2416,7 @@
         DOM.trackList.innerHTML = '';
         DOM.trackList.appendChild(fragment);
 
-        // Descarga las miniaturas (imagenes de Mega) como blob y las inserta al vuelo.
+        // Descarga las miniaturas como blob y las inserta al vuelo.
         DOM.trackList.querySelectorAll('[data-thumb-id]').forEach((item) => {
           const id = item.dataset.thumbId;
           const holder = item.querySelector('.track-thumbnail');
@@ -2673,12 +2459,9 @@
 
     // ============== ACTIONS ==============
 
-    // Carga (o recarga) la biblioteca desde la carpeta publica de Mega indicada
-    // en el campo "URL de la carpeta de Mega". Esta es la funcion que dispara
-    // el boton "Cargar musica".
     function replaceSourceTracks(provider) {
       const activeTrackId = state.allTracks[state.currentTrackIndex]?.id;
-      const fileMap = provider === 'mega' ? state.megaFiles : state.ngrokFiles;
+      const fileMap = state.tailscaleFiles;
       const sourceIds = new Set(Object.keys(fileMap));
       const removedTrackIds = new Set(state.allTracks.filter(track => track.provider === provider).map(track => track.id));
 
@@ -2697,8 +2480,7 @@
         }
       });
 
-      if (provider === 'mega') state.megaFiles = {};
-      else state.ngrokFiles = {};
+      state.tailscaleFiles = {};
 
       state.currentTrackIndex = activeTrackId ? state.allTracks.findIndex(track => track.id === activeTrackId) : -1;
       if (activeTrackId && state.currentTrackIndex === -1) {
@@ -2714,38 +2496,27 @@
       }
     }
 
-    function encodeBasicAuth(username, password) {
-      if (!username && !password) return '';
-      if (username.includes(':')) throw new Error('El usuario Basic Auth no puede contener dos puntos.');
-      const bytes = new TextEncoder().encode(`${username}:${password}`);
-      let binary = '';
-      bytes.forEach(byte => { binary += String.fromCharCode(byte); });
-      return `Basic ${btoa(binary)}`;
-    }
-
-    async function fetchNgrokResource(resourceUrl) {
+    async function fetchTailscaleResource(resourceUrl) {
       const requestedUrl = new URL(resourceUrl);
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 20000);
       try {
-        const headers = { 'ngrok-skip-browser-warning': '1' };
-        if (state.ngrokAuthHeader) headers.Authorization = state.ngrokAuthHeader;
         const response = await fetch(requestedUrl.href, {
           mode: 'cors',
           cache: 'no-store',
-          headers,
+          redirect: 'error',
           signal: controller.signal
         });
         if (!response.ok) throw new Error(`El servidor respondió HTTP ${response.status}.`);
         const finalUrl = new URL(response.url || requestedUrl.href);
-        if (finalUrl.origin !== requestedUrl.origin) throw new Error('Ngrok redirigió a un dominio distinto; se canceló la solicitud.');
+        if (finalUrl.origin !== requestedUrl.origin) throw new Error('El servidor redirigió a otro dominio; se canceló la solicitud.');
         return response;
       } finally {
         clearTimeout(timeout);
       }
     }
 
-    async function scanNgrokDirectory(rootUrl) {
+    async function scanTailscaleDirectory(rootUrl) {
       const pending = [rootUrl];
       const visited = new Set();
       const discovered = new Map();
@@ -2758,7 +2529,7 @@
         if (visited.has(directory.href)) continue;
         visited.add(directory.href);
 
-        const response = await fetchNgrokResource(directory.href);
+        const response = await fetchTailscaleResource(directory.href);
         const html = await response.text();
         const documentFromServer = new DOMParser().parseFromString(html, 'text/html');
         const links = documentFromServer.querySelectorAll('a[href]');
@@ -2792,53 +2563,48 @@
       return [...discovered.values()];
     }
 
-    async function loadFromNgrok(silent = false) {
-      const rawUrl = document.getElementById('ngrok-url').value.trim();
-      const username = document.getElementById('ngrok-user').value;
-      const password = document.getElementById('ngrok-password').value;
+    async function loadFromTailscale(silent = false) {
+      const rawUrl = document.getElementById('tailscale-url').value.trim();
       if (!rawUrl) {
-        if (!silent) alert('Pega la URL pública de Ngrok.');
+        if (!silent) alert('Pega la URL HTTPS de la carpeta en Tailscale.');
         return;
       }
 
       let rootUrl;
       try {
         rootUrl = new URL(rawUrl);
-        if (!['http:', 'https:'].includes(rootUrl.protocol)) throw new Error('Usa una URL HTTP o HTTPS válida.');
+        if (rootUrl.protocol !== 'https:' || !rootUrl.hostname.endsWith('.ts.net')) throw new Error('Usa una URL HTTPS de Tailscale Serve terminada en .ts.net.');
         if (rootUrl.username || rootUrl.password) throw new Error('No incluyas usuario o contraseña dentro de la URL.');
         rootUrl.hash = '';
         rootUrl.search = '';
         if (!rootUrl.pathname.endsWith('/')) rootUrl.pathname += '/';
-        state.ngrokAuthHeader = encodeBasicAuth(username, password);
       } catch (error) {
-        if (!silent) alert(`URL o credenciales de Ngrok no válidas: ${error.message}`);
+        if (!silent) alert(`URL de Tailscale no válida: ${error.message}`);
         return;
       }
 
-      state.ngrokUrl = rootUrl.href;
-      localStorage.setItem('frekerncy-ngrok-url', state.ngrokUrl);
+      state.tailscaleUrl = rootUrl.href;
+      localStorage.setItem('frekerncy-tailscale-url', state.tailscaleUrl);
       DOM.loading.style.display = 'flex';
-      DOM.loadingText.textContent = 'Conectando con Ngrok...';
-      const ngrokButton = document.getElementById('load-ngrok-btn');
-      const megaButton = document.getElementById('load-btn');
-      ngrokButton.disabled = true;
-      megaButton.disabled = true;
+      DOM.loadingText.textContent = 'Conectando con Tailscale...';
+      const loadButton = document.getElementById('load-tailscale-btn');
+      loadButton.disabled = true;
 
       try {
         DOM.loadingText.textContent = 'Buscando música en la carpeta...';
-        const files = await scanNgrokDirectory(rootUrl);
+        const files = await scanTailscaleDirectory(rootUrl);
         const audioFiles = files.filter(file => AUDIO_EXTENSIONS.includes(file.extension));
         const imageFiles = files.filter(file => IMAGE_EXTENSIONS.includes(file.extension));
         const lrcFiles = files.filter(file => file.extension === 'lrc');
         if (!audioFiles.length) throw new Error('No se encontraron archivos de audio compatibles en el índice de la carpeta.');
 
-        replaceSourceTracks('ngrok');
-        state.ngrokFiles = {};
+        replaceSourceTracks('tailscale');
+        state.tailscaleFiles = {};
         imageFiles.forEach((file) => {
-          const id = `ngrok:${file.url}`;
-          state.ngrokFiles[id] = file;
+          const id = `tailscale:${file.url}`;
+          state.tailscaleFiles[id] = file;
           const baseName = file.name.replace(/\.[^.]+$/, '').toLowerCase().trim();
-          state.imageFiles._byName[`ngrok:${baseName}`] = id;
+          state.imageFiles._byName[`tailscale:${baseName}`] = id;
         });
 
         const parsedFiles = audioFiles.map(file => ({ file, parsed: utils.cleanFilename(file.name) }));
@@ -2850,12 +2616,12 @@
         });
 
         parsedFiles.forEach(({ file, parsed }) => {
-          const id = `ngrok:${file.url}`;
+          const id = `tailscale:${file.url}`;
           const relativePath = new URL(file.url).pathname.slice(rootUrl.pathname.length);
           const folderParts = relativePath.split('/').slice(0, -1).filter(Boolean).map(part => decodeURIComponent(part));
-          const playlist = folderParts.length ? `Ngrok · ${folderParts.join(' / ')}` : null;
+          const playlist = folderParts.length ? `Tailscale · ${folderParts.join(' / ')}` : null;
           const imageBaseName = file.name.replace(/\.[^.]+$/, '').toLowerCase().trim();
-          state.ngrokFiles[id] = file;
+          state.tailscaleFiles[id] = file;
           state.allTracks.push({
             id,
             title: parsed.title,
@@ -2865,7 +2631,7 @@
             album: playlist || '',
             playlist,
             filename: file.name,
-            provider: 'ngrok',
+            provider: 'tailscale',
             imageBaseName
           });
           if (playlist) {
@@ -2889,7 +2655,7 @@
           while (cursor < lrcFiles.length) {
             const file = lrcFiles[cursor++];
             try {
-              const response = await fetchNgrokResource(file.url);
+              const response = await fetchTailscaleResource(file.url);
               const text = await response.text();
               if (lyrics.parse(text).length) {
                 const baseName = file.name.replace(/\.[^.]+$/, '').toLowerCase().trim();
@@ -2903,87 +2669,21 @@
         try { localStorage.setItem('frekerncy-lyrics', JSON.stringify(lyrics.store)); }
         catch (error) { /* El almacenamiento local puede estar lleno. */ }
 
-        if (!silent) alert(`Se cargaron ${audioFiles.length} canciones de Ngrok y ${lyricsCount} letras sincronizadas. Mega y Ngrok aparecen juntos en la biblioteca.`);
+        player.restoreSavedPlayback();
+        if (!silent) alert(`Se cargaron ${audioFiles.length} canciones y ${lyricsCount} letras sincronizadas desde Tailscale.`);
       } catch (error) {
-        console.error('[FREKERNCY] Error loadFromNgrok:', error);
+        console.error('[FREKERNCY] Error loadFromTailscale:', error);
+        DOM.statusDot.classList.remove('connected');
+        DOM.statusText.textContent = 'No se pudo conectar a Tailscale';
         if (!silent) {
           const detail = error instanceof TypeError
-            ? 'No se pudo leer el servidor HTTP: puede estar apagado, faltar CORS o estar bloqueada la solicitud OPTIONS/Authorization. Si usabas el .bat anterior con file:///, sustitúyelo por el paquete corregido de esta página.'
+            ? 'No se pudo acceder al servidor. Comprueba que Tailscale esté conectado en ambos dispositivos, que Serve y el servidor HTTP estén activos y que el navegador abra el reproductor desde la misma URL de Tailscale.'
             : error.message;
-          alert(`Error al cargar la carpeta de Ngrok: ${detail}\n\nComprueba que la URL publique un índice HTML de archivos y que el servidor local esté activo.`);
+          alert(`Error al cargar la carpeta de Tailscale: ${detail}\n\nComprueba que la URL muestre un índice HTML de archivos y que el servidor local esté activo.`);
         }
       } finally {
         DOM.loading.style.display = 'none';
-        ngrokButton.disabled = false;
-        megaButton.disabled = false;
-      }
-    }
-
-    async function loadFromMega(silent) {
-      const url = document.getElementById('folder-url').value.trim();
-      if (!url) {
-        if (!silent) alert('Pega el enlace de la carpeta publica de Mega.');
-        return;
-      }
-
-      state.folderUrl = url;
-      localStorage.setItem('frekerncy-folder-url', url);
-
-      DOM.loading.style.display = 'flex';
-      DOM.loadingText.textContent = 'Conectando con Mega...';
-      const loadBtn = document.getElementById('load-btn');
-      const ngrokButton = document.getElementById('load-ngrok-btn');
-      loadBtn.disabled = true;
-      ngrokButton.disabled = true;
-
-      try {
-        const MegaFile = await ensureMega();
-
-        const root = MegaFile.fromURL(url);
-        await root.loadAttributes();
-        if (!root.directory) {
-          throw new Error('El enlace no corresponde a una carpeta de Mega.');
-        }
-
-        // Reemplaza solo la fuente Mega y conserva las canciones de Ngrok.
-        replaceSourceTracks('mega');
-
-        DOM.loadingText.textContent = 'Escaneando carpeta...';
-        const lrcFiles = [];
-        mega.scanNode(root, null, true, lrcFiles);
-
-        localStorage.setItem('frekerncy-playlists', JSON.stringify(state.playlists));
-        state.currentPlaylist = 'all';
-
-        ui.updateStatus();
-        ui.renderPlaylists();
-        ui.renderTracks();
-        ui.renderPlaylistGrid();
-
-        if (state.allTracks.length > 0) {
-          DOM.playerBar.style.display = 'grid';
-        }
-
-        DOM.loadingText.textContent = 'Cargando letras...';
-        const lyricsCount = await mega.loadLyrics(lrcFiles);
-
-        // Si habia una cancion guardada de una sesion anterior, la retoma sin reproducir.
-        player.restoreSavedPlayback();
-
-        if (!silent) {
-          const megaTrackCount = state.allTracks.filter(track => track.provider === 'mega').length;
-          const playlistCount = Object.keys(state.playlists).filter(k => state.playlists[k].length > 0).length;
-          alert(`Mega aportó ${megaTrackCount} canciones; la biblioteca tiene ${state.allTracks.length} en ${playlistCount} playlists.\n${lyricsCount} letras sincronizadas.`);
-        }
-      } catch (error) {
-        console.error('[FREKERNCY] Error loadFromMega:', error);
-        if (!silent) {
-          alert('Error al cargar la carpeta de Mega: ' + error.message + '\n\nComprueba que el enlace sea el de una carpeta publica de Mega (mega.nz/folder/...).');
-        }
-      } finally {
-        DOM.loading.style.display = 'none';
-        loadBtn.disabled = false;
-        ngrokButton.disabled = false;
+        loadButton.disabled = false;
       }
     }
 
@@ -2992,11 +2692,7 @@
         state.allTracks = [];
         state.playlists = {};
         state.imageFiles = { _byName: {} };
-        state.megaFiles = {};
-        state.ngrokFiles = {};
-        state.ngrokAuthHeader = '';
-        document.getElementById('ngrok-user').value = '';
-        document.getElementById('ngrok-password').value = '';
+        state.tailscaleFiles = {};
         Object.values(utils._blobCache).forEach((url) => URL.revokeObjectURL(url));
         utils._blobCache = {};
         state.playHistory = [];
