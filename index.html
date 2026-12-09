@@ -1988,7 +1988,13 @@
           if (tracks.length) {
             const randomId = player.pickRandomId(tracks);
             const randomIndex = state.allTracks.findIndex(t => t.id === randomId);
-            if (randomIndex !== -1) player.play(randomIndex);
+            if (randomIndex !== -1) {
+              ++player._playReq;
+              DOM.audio.pause();
+              if (player._retiringAudio) player._retiringAudio.pause();
+              player._retiringAudio = null;
+              player.play(randomIndex);
+            }
           }
         } else {
           state.nextRandomId = null;
