@@ -1813,31 +1813,50 @@
         mediaSession.update(track);
         lyrics.load(track);
 
-        // Reproduce archivos de cualquiera de las fuentes desde un blob en memoria.
-        player.playViaBlob(track);
+        player.playStream(track);
       },
 
-      // Descarga el archivo de la fuente correspondiente y lo reproduce desde un blob.
-      playViaBlob: async (track) => {
-        const reqId = (player._playReq = (player._playReq || 0) + 1);
-        try {
-          const objUrl = await utils.mediaBlobUrl(track.id);
-          // Si el usuario cambio de cancion mientras descargaba, aborta.
-          if (reqId !== player._playReq) return;
-          DOM.audio.src = objUrl;
-          DOM.audio.load();
-          await DOM.audio.play();
-          state.isPlaying = true;
-          ui.updatePlayButton();
-          ui.renderTracks();
-          mediaSession.updatePlaybackState(true);
-        } catch (e) {
-          if (reqId !== player._playReq) return;
-          console.error('[FREKERNCY] Error playViaBlob:', e);
+      _preloaded: new Map(),
+      _boundAudio: new WeakSet(),
+      _playReq: 0,
+      _retiringAudio: null,
+      playStream: (track) => {
+        const file = state.tailscaleFiles[track.id];
+        if (!file) {
+          alert('Archivo no disponible. Vuelve a cargar su carpeta.');
+          return;
+        }
+        const reqId = ++player._playReq;
+        if (player._retiringAudio) player._retiringAudio.pause();
+        const previous = DOM.audio;
+        const audio = player._preloaded.get(track.id) || new Audio();
+        player._preloaded.delete(track.id);
+        audio.preload = 'auto';
+        audio.volume = previous.volume;
+        if (!audio.src) audio.src = file.url;
+        DOM.audio = audio;
+        bindAudioEvents(audio);
+        player._retiringAudio = previous;
+        state.isPlaying = true;
+        ui.updatePlayButton();
+        ui.renderTracks();
+        mediaSession.updatePlaybackState(true);
+
+        // play() debe ejecutarse dentro del gesto del usuario, sin esperar una descarga completa.
+        audio.play().then(() => {
+          if (reqId !== player._playReq) { audio.pause(); return; }
+          previous.pause();
+          player._retiringAudio = null;
+        }).catch((error) => {
+          if (reqId !== player._playReq || error.name === 'AbortError') return;
+          previous.pause();
+          player._retiringAudio = null;
           state.isPlaying = false;
           ui.updatePlayButton();
-          alert(`Error al reproducir "${track.title}".\n\nNo se pudo descargar el archivo desde Tailscale. Comprueba la conexión o vuelve a cargar la carpeta.`);
-        }
+          mediaSession.updatePlaybackState(false);
+          alert(`No se pudo reproducir "${track.title}". Comprueba la conexión con Tailscale y el formato del audio.`);
+        });
+        player.preloadNext();
       },
       
       toggle: () => {
@@ -1847,14 +1866,21 @@
         }
         
         if (state.isPlaying) {
+          ++player._playReq;
           DOM.audio.pause();
+          if (player._retiringAudio) player._retiringAudio.pause();
+          player._retiringAudio = null;
+          state.isPlaying = false;
+          ui.updatePlayButton();
+          ui.renderTracks();
+          mediaSession.updatePlaybackState(false);
         } else {
-          DOM.audio.play();
+          DOM.audio.play().catch(() => {
+            state.isPlaying = false;
+            ui.updatePlayButton();
+            mediaSession.updatePlaybackState(false);
+          });
         }
-        state.isPlaying = !state.isPlaying;
-        ui.updatePlayButton();
-        ui.renderTracks();
-        mediaSession.updatePlaybackState(state.isPlaying);
       },
       
       // Elige un id aleatorio de la lista actual, evitando repetir la cancion en curso
@@ -1894,33 +1920,34 @@
         player.play(nextIndex);
       },
 
-      // Precarga la siguiente cancion para que la transicion sea instantanea (tambien en aleatorio)
+      // Conserva preparados los reproductores de la siguiente y la anterior, sin descargar blobs completos.
       preloadNext: () => {
-        if (state.repeatMode === 'one') return;
-
         const tracks = player.getCurrentTracks();
-        if (tracks.length === 0) return;
-
-        let nextTrack;
-        if (state.isShuffle) {
-          nextTrack = player.getUpcomingTrack();
-        } else {
-          const currentInList = tracks.findIndex(t => t.id === state.allTracks[state.currentTrackIndex]?.id);
-          let nextInList = currentInList + 1;
-          if (nextInList >= tracks.length) {
-            if (state.repeatMode === 'all') nextInList = 0;
-            else return; // no hay siguiente que precargar
+        if (!tracks.length || state.currentTrackIndex < 0) return;
+        const currentId = state.allTracks[state.currentTrackIndex]?.id;
+        const currentInList = tracks.findIndex(t => t.id === currentId);
+        const next = player.getUpcomingTrack();
+        const historyTrack = state.isShuffle && state.historyIndex >= 0
+          ? state.allTracks[state.playHistory[state.historyIndex]] : null;
+        const previous = historyTrack || tracks[(currentInList - 1 + tracks.length) % tracks.length];
+        const wanted = new Set([next?.id, previous?.id].filter(id => id && id !== currentId));
+        for (const [id, audio] of player._preloaded) {
+          if (!wanted.has(id)) {
+            audio.pause();
+            audio.removeAttribute('src');
+            audio.load();
+            player._preloaded.delete(id);
           }
-          nextTrack = tracks[nextInList];
         }
-
-        if (!nextTrack || state.preloadedNextId === nextTrack.id) return;
-
-        state.preloadedNextId = nextTrack.id;
-
-        // Precalienta el blob de la siguiente cancion (queda cacheado en utils._blobCache),
-        // asi el cambio de tema es instantaneo.
-        utils.mediaBlobUrl(nextTrack.id).catch(() => {});
+        for (const id of wanted) {
+          const file = state.tailscaleFiles[id];
+          if (!file || player._preloaded.has(id)) continue;
+          const audio = new Audio();
+          audio.preload = 'auto';
+          audio.src = file.url;
+          audio.load();
+          player._preloaded.set(id, audio);
+        }
       },
       
       prev: () => {
@@ -1963,6 +1990,9 @@
             const randomIndex = state.allTracks.findIndex(t => t.id === randomId);
             if (randomIndex !== -1) player.play(randomIndex);
           }
+        } else {
+          state.nextRandomId = null;
+          player.preloadNext();
         }
       },
       
@@ -2069,19 +2099,22 @@
         lyrics.load(track);
 
         // Restore position when audio is ready (sin autoplay)
+        const restoredAudio = DOM.audio;
         const onLoaded = () => {
-          if (state.savedCurrentTime > 0 && state.savedCurrentTime < DOM.audio.duration) {
-            DOM.audio.currentTime = state.savedCurrentTime;
+          if (DOM.audio === restoredAudio && state.savedCurrentTime > 0 && state.savedCurrentTime < restoredAudio.duration) {
+            restoredAudio.currentTime = state.savedCurrentTime;
           }
-          DOM.audio.removeEventListener('loadedmetadata', onLoaded);
+          restoredAudio.removeEventListener('loadedmetadata', onLoaded);
         };
-        DOM.audio.addEventListener('loadedmetadata', onLoaded);
+        restoredAudio.addEventListener('loadedmetadata', onLoaded);
 
-        // Prepara el audio desde el origen correspondiente sin autoplay.
-        utils.mediaBlobUrl(track.id).then((objUrl) => {
-          DOM.audio.src = objUrl;
+        // La restauración nunca reproduce automáticamente ni espera al archivo completo.
+        const file = state.tailscaleFiles[track.id];
+        if (file) {
+          DOM.audio.src = file.url;
           DOM.audio.load();
-        }).catch(() => {});
+          player.preloadNext();
+        }
         return true;
       }
     };
@@ -2347,6 +2380,8 @@
         ui.renderTracks();
         ui.renderPlaylists();
         ui.renderPlaylistGrid();
+        state.nextRandomId = null;
+        player.preloadNext();
       },
       
       renderTracks: () => {
@@ -2460,6 +2495,15 @@
     // ============== ACTIONS ==============
 
     function replaceSourceTracks(provider) {
+      ++player._playReq;
+      if (player._retiringAudio) player._retiringAudio.pause();
+      player._retiringAudio = null;
+      for (const audio of player._preloaded.values()) {
+        audio.pause();
+        audio.removeAttribute('src');
+        audio.load();
+      }
+      player._preloaded.clear();
       const activeTrackId = state.allTracks[state.currentTrackIndex]?.id;
       const fileMap = state.tailscaleFiles;
       const sourceIds = new Set(Object.keys(fileMap));
@@ -2766,48 +2810,56 @@
       onDrag: (x) => player.setVolume(x)
     });
 
-    DOM.audio.addEventListener('timeupdate', ui.updateProgress);
-    DOM.audio.addEventListener('ended', () => {
-      if (state.repeatMode === 'one') {
-        DOM.audio.currentTime = 0;
-        DOM.audio.play();
-      } else if (state.repeatMode === 'all' || state.currentTrackIndex < state.allTracks.length - 1) {
-        player.next();
-      } else {
-        state.isPlaying = false;
+    function bindAudioEvents(audio) {
+      if (player._boundAudio.has(audio)) return;
+      player._boundAudio.add(audio);
+      audio.addEventListener('timeupdate', () => {
+        if (audio === DOM.audio) ui.updateProgress();
+      });
+      audio.addEventListener('ended', () => {
+        if (audio !== DOM.audio) return;
+        const tracks = player.getCurrentTracks();
+        const currentId = state.allTracks[state.currentTrackIndex]?.id;
+        const position = tracks.findIndex(track => track.id === currentId);
+        if (state.repeatMode === 'one') {
+          audio.currentTime = 0;
+          audio.play().catch(() => {});
+        } else if (state.repeatMode === 'all' || (state.isShuffle && tracks.length > 1) || (position >= 0 && position < tracks.length - 1)) {
+          player.next();
+        } else {
+          state.isPlaying = false;
+          ui.updatePlayButton();
+          ui.renderTracks();
+          mediaSession.updatePlaybackState(false);
+        }
+      });
+      audio.addEventListener('play', () => {
+        if (audio !== DOM.audio) return;
+        state.isPlaying = true;
         ui.updatePlayButton();
         ui.renderTracks();
+        mediaSession.updatePlaybackState(true);
+      });
+      audio.addEventListener('pause', () => {
+        if (audio !== DOM.audio || audio.ended) return;
+        state.isPlaying = false;
+        ui.updatePlayButton();
         mediaSession.updatePlaybackState(false);
-      }
-    });
-
-    DOM.audio.addEventListener('play', () => {
-      state.isPlaying = true;
-      ui.updatePlayButton();
-      mediaSession.updatePlaybackState(true);
-    });
-
-    DOM.audio.addEventListener('pause', () => {
-      state.isPlaying = false;
-      ui.updatePlayButton();
-      mediaSession.updatePlaybackState(false);
-    });
-
-    // Guarda la duracion real (leida del propio archivo de audio) en la pista
-    // actual y refresca su celda en la lista, sin volver a renderizar todo.
-    // Tambien la persiste en localStorage para no tener que volver a descargar
-    // el archivo entero solo para saber cuanto dura.
-    DOM.audio.addEventListener('loadedmetadata', () => {
-      const track = state.allTracks[state.currentTrackIndex];
-      if (!track || isNaN(DOM.audio.duration) || !isFinite(DOM.audio.duration)) return;
-      const formatted = utils.formatTime(DOM.audio.duration);
-      if (track.duration === formatted) return;
-      track.duration = formatted;
-      state.durations[track.id] = formatted;
-      localStorage.setItem('frekerncy-durations', JSON.stringify(state.durations));
-      const cell = DOM.trackList.querySelector(`.track-item[data-track-id="${track.id}"] .track-duration`);
-      if (cell) cell.textContent = formatted;
-    });
+      });
+      audio.addEventListener('loadedmetadata', () => {
+        if (audio !== DOM.audio) return;
+        const track = state.allTracks[state.currentTrackIndex];
+        if (!track || isNaN(audio.duration) || !isFinite(audio.duration)) return;
+        const formatted = utils.formatTime(audio.duration);
+        if (track.duration === formatted) return;
+        track.duration = formatted;
+        state.durations[track.id] = formatted;
+        localStorage.setItem('frekerncy-durations', JSON.stringify(state.durations));
+        const cell = DOM.trackList.querySelector(`.track-item[data-track-id="${track.id}"] .track-duration`);
+        if (cell) cell.textContent = formatted;
+      });
+    }
+    bindAudioEvents(DOM.audio);
 
 
     // Lyrics (.LRC)
